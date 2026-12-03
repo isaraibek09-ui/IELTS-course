@@ -1,6 +1,7 @@
 """BandLab IELTS web server."""
 import json, os, urllib.request, urllib.error, base64, hmac
 from pathlib import Path
+from urllib.parse import urlsplit
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HOST=os.getenv('HOST','0.0.0.0'); PORT=int(os.getenv('PORT','8765'))
 ACCESS_CODE=os.getenv('BANDLAB_ACCESS_CODE','')
@@ -8,7 +9,8 @@ HTML=Path(__file__).with_name('index.html')
 class Handler(BaseHTTPRequestHandler):
     def send_data(self,status,data,kind='application/json; charset=utf-8'):
         if isinstance(data,dict): data=json.dumps(data,ensure_ascii=False).encode('utf-8')
-        self.send_response(status);self.send_header('Content-Type',kind);self.send_header('Content-Length',str(len(data)));self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.end_headers();self.wfile.write(data)
+        self.send_response(status);self.send_header('Content-Type',kind);self.send_header('Content-Length',str(len(data)));self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.end_headers()
+        if self.command != 'HEAD': self.wfile.write(data)
     def authorized(self):
         if self.path=='/health': return True
         if not ACCESS_CODE:
@@ -17,13 +19,17 @@ class Handler(BaseHTTPRequestHandler):
         expected='Basic '+base64.b64encode(('bandlab:'+ACCESS_CODE).encode()).decode()
         if hmac.compare_digest(self.headers.get('Authorization',''),expected): return True
         self.send_response(401);self.send_header('WWW-Authenticate','Basic realm="BandLab"');self.send_header('Content-Length','0');self.end_headers();return False
+    def do_HEAD(self):
+        return self.do_GET()
     def do_GET(self):
+        self.path=urlsplit(self.path).path
         if not self.authorized(): return
         if self.path=='/health': return self.send_data(200,{'ok':True})
         if self.path in ('/','/index.html'): return self.send_data(200,HTML.read_bytes(),'text/html; charset=utf-8')
         if self.path=='/api/status': return self.send_data(200,{'configured':bool(os.getenv('OPENAI_API_KEY'))})
         self.send_data(404,{'error':'Not found'})
     def do_POST(self):
+        self.path=urlsplit(self.path).path
         if not self.authorized(): return
         if self.path!='/api/coach': return self.send_data(404,{'error':'Not found'})
         origin=self.headers.get('Origin','');host=self.headers.get('Host','')
