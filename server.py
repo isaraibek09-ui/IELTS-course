@@ -1,15 +1,18 @@
 """BandLab IELTS web server."""
 import json, os, urllib.request, urllib.error, base64, hmac
 from pathlib import Path
+from accounts import get_account, post_account
 from urllib.parse import urlsplit
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HOST=os.getenv('HOST','0.0.0.0'); PORT=int(os.getenv('PORT','8765'))
 ACCESS_CODE=os.getenv('BANDLAB_ACCESS_CODE','')
 HTML=Path(__file__).with_name('index.html')
 class Handler(BaseHTTPRequestHandler):
-    def send_data(self,status,data,kind='application/json; charset=utf-8'):
+    def send_data(self,status,data,kind='application/json; charset=utf-8',headers=None):
         if isinstance(data,dict): data=json.dumps(data,ensure_ascii=False).encode('utf-8')
-        self.send_response(status);self.send_header('Content-Type',kind);self.send_header('Content-Length',str(len(data)));self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.end_headers()
+        self.send_response(status);self.send_header('Content-Type',kind);self.send_header('Content-Length',str(len(data)));self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff')
+        for k,v in (headers or {}).items(): self.send_header(k,v)
+        self.end_headers()
         if self.command != 'HEAD': self.wfile.write(data)
     def authorized(self):
         if self.path=='/health': return True
@@ -26,14 +29,16 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authorized(): return
         if self.path=='/health': return self.send_data(200,{'ok':True})
         if self.path in ('/','/index.html'): return self.send_data(200,HTML.read_bytes(),'text/html; charset=utf-8')
+        if self.path=='/api/account': return get_account(self)
         if self.path=='/api/status': return self.send_data(200,{'configured':bool(os.getenv('OPENAI_API_KEY'))})
         self.send_data(404,{'error':'Not found'})
     def do_POST(self):
         self.path=urlsplit(self.path).path
         if not self.authorized(): return
-        if self.path!='/api/coach': return self.send_data(404,{'error':'Not found'})
         origin=self.headers.get('Origin','');host=self.headers.get('Host','')
         if not host or origin not in (f'https://{host}',f'http://{host}') or self.headers.get('Content-Type','').split(';')[0]!='application/json': return self.send_data(403,{'error':'Same-origin JSON requests only'})
+        if self.path.startswith('/api/account/'): return post_account(self)
+        if self.path!='/api/coach': return self.send_data(404,{'error':'Not found'})
         key=os.getenv('OPENAI_API_KEY');model=os.getenv('OPENAI_MODEL','gpt-4.1-mini')
         if not key:return self.send_data(503,{'error':'Set OPENAI_API_KEY'})
         try:
