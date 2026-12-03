@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: bandlab-ielts
+    runtime: python
+    region: frankfurt
+    plan: free
+    branch: main
+    autoDeployTrigger: commit
+    buildCommand: 'pip install "psycopg[binary]>=3.3,<4" && python -m py_compile server.py accounts.py'
+    startCommand: python server.py
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: bandlab-accounts
+          property: connectionString
